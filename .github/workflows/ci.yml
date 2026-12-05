@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+
+jobs:
+  test:
+    name: build & test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build & test (Linux, gcc)
+        if: runner.os == 'Linux'
+        run: |
+          make
+          ./kl_tests
+
+      - name: Build & test (Windows, MSVC)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile & run tests (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cl /nologo /O2 /W3 /std:c11 /D_CRT_SECURE_NO_WARNINGS ^
+             /Fe:keyloft-server.exe ^
+             src\main.c src\resp.c src\db.c src\commands.c src\aof.c src\eventloop.c
+          cl /nologo /O2 /W3 /std:c11 /D_CRT_SECURE_NO_WARNINGS ^
+             /Fe:kl_tests.exe ^
+             tests\tests_main.c tests\test_resp.c tests\test_db.c tests\test_integration.c ^
+             src\resp.c src\db.c src\commands.c src\aof.c src\eventloop.c
+          kl_tests.exe
+
+  release:
+    name: release exe
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build server exe
+        shell: cmd
+        run: |
+          cl /nologo /O2 /W3 /std:c11 /D_CRT_SECURE_NO_WARNINGS ^
+             /Fe:keyloft-server.exe ^
+             src\main.c src\resp.c src\db.c src\commands.c src\aof.c src\eventloop.c
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: keyloft-server.exe
